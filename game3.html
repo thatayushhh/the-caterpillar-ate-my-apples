@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>The Caterpillar Ate My Apples</title>
+
+  <style>
+    body {
+      margin: 0;
+      background: #111;
+      color: white;
+      font-family: Arial;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    h1 { margin: 10px; }
+
+    #score { margin: 5px; }
+
+    canvas {
+      background: black;
+      border: 2px solid white;
+      max-width: 95vw;
+      max-height: 60vh;
+    }
+
+    select, button {
+      margin: 5px;
+      padding: 10px 15px;
+      font-size: 16px;
+      border-radius: 6px;
+      border: none;
+    }
+
+    #controls {
+      display: grid;
+      grid-template-columns: repeat(3, 80px);
+      gap: 10px;
+      margin-top: 15px;
+    }
+
+    #controls button {
+      height: 70px;
+      font-size: 22px;
+    }
+
+    #credit {
+      margin-top: 10px;
+      animation: glow 2s infinite alternate;
+    }
+
+    @keyframes glow {
+      from { text-shadow: 0 0 5px lime; }
+      to { text-shadow: 0 0 15px gold; }
+    }
+  </style>
+</head>
+
+<body>
+
+<h1>🐛 The Caterpillar Ate My Apples 🍎</h1>
+<div id="score">Score: 0 | High: 0</div>
+
+<select id="difficulty">
+  <option value="1">Level 1 (Easy)</option>
+  <option value="2">Level 2 (Medium)</option>
+  <option value="3">Level 3 (Hard)</option>
+  <option value="4">Level: Abomination</option>
+</select>
+
+<select id="skinSelect">
+  <option value="0">Green</option>
+  <option value="1">Blue</option>
+  <option value="2">Sunset</option>
+</select>
+
+<canvas id="game" width="400" height="400"></canvas>
+
+<button id="playBtn">Play</button>
+<button id="pauseBtn">Pause</button>
+<button id="restartBtn" style="display:none;">Restart</button>
+
+<div id="controls">
+  <div></div>
+  <button onclick="setDir('UP')">⬆️</button>
+  <div></div>
+  <button onclick="setDir('LEFT')">⬅️</button>
+  <button onclick="setDir('DOWN')">⬇️</button>
+  <button onclick="setDir('RIGHT')">➡️</button>
+</div>
+
+<div id="credit">Made with chaos by @thatayushhh</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let box = 20;
+let snake, apple, goldenApple, obstacles;
+let direction, score, highScore;
+
+let applesEaten = 0;
+let goldenTimer = null;
+
+let difficulty = 1;
+let currentSkin = 0;
+
+let lastTime = 0;
+let gameSpeed = 120;
+let running = false;
+let paused = false;
+
+let skins = [
+  ["lime", "#00ff99"],
+  ["cyan", "blue"],
+  ["orange", "yellow"]
+];
+
+// SOUND
+function playSound(freq, duration) {
+  const ctxAudio = new (window.AudioContext || window.webkitAudioContext)();
+  const osc = ctxAudio.createOscillator();
+  const gain = ctxAudio.createGain();
+
+  osc.connect(gain);
+  gain.connect(ctxAudio.destination);
+
+  osc.frequency.value = freq;
+  osc.start();
+  gain.gain.exponentialRampToValueAtTime(0.0001, ctxAudio.currentTime + duration/1000);
+  osc.stop(ctxAudio.currentTime + duration/1000);
+}
+
+function randomPos() {
+  return Math.floor(Math.random() * 20) * box;
+}
+
+function init() {
+  snake = [{ x: 200, y: 200 }];
+  direction = "RIGHT";
+  score = 0;
+  applesEaten = 0;
+  paused = false;
+
+  difficulty = parseInt(document.getElementById("difficulty").value);
+  currentSkin = parseInt(document.getElementById("skinSelect").value);
+
+  apple = { x: randomPos(), y: randomPos() };
+  goldenApple = null;
+
+  obstacles = [];
+
+  let count = 0;
+  if (difficulty === 2) count = 5;
+  if (difficulty === 3) count = 10;
+  if (difficulty === 4) count = 8;
+
+  for (let i = 0; i < count; i++) {
+    obstacles.push({ x: randomPos(), y: randomPos(), dx: box });
+  }
+
+  highScore = localStorage.getItem("highScore") || 0;
+  updateScore();
+}
+
+function updateScore() {
+  document.getElementById("score").innerText =
+    "Score: " + score + " | High: " + highScore;
+}
+
+function setDir(dir) {
+  if (dir === "UP" && direction !== "DOWN") direction = "UP";
+  if (dir === "DOWN" && direction !== "UP") direction = "DOWN";
+  if (dir === "LEFT" && direction !== "RIGHT") direction = "LEFT";
+  if (dir === "RIGHT" && direction !== "LEFT") direction = "RIGHT";
+}
+
+document.addEventListener("keydown", (e) => {
+  const key = e.key.toLowerCase();
+  if (key === "w" || key === "arrowup") setDir("UP");
+  if (key === "s" || key === "arrowdown") setDir("DOWN");
+  if (key === "a" || key === "arrowleft") setDir("LEFT");
+  if (key === "d" || key === "arrowright") setDir("RIGHT");
+});
+
+function spawnGoldenApple() {
+  goldenApple = { x: randomPos(), y: randomPos() };
+  goldenTimer = setTimeout(() => goldenApple = null, 7000);
+}
+
+function moveObstacles() {
+  if (difficulty !== 4) return;
+
+  obstacles.forEach(o => {
+    o.x += o.dx;
+    if (o.x < 0 || o.x >= 400) o.dx *= -1;
+  });
+}
+
+function updateGame() {
+  moveObstacles();
+
+  let head = { ...snake[0] };
+
+  if (direction === "UP") head.y -= box;
+  if (direction === "DOWN") head.y += box;
+  if (direction === "LEFT") head.x -= box;
+  if (direction === "RIGHT") head.x += box;
+
+  if (head.x < 0) head.x = 380;
+  if (head.x >= 400) head.x = 0;
+  if (head.y < 0) head.y = 380;
+  if (head.y >= 400) head.y = 0;
+
+  let grow = 0;
+
+  if (head.x === apple.x && head.y === apple.y) {
+    playSound(400, 100);
+    score++; applesEaten++; grow = 1;
+    apple = { x: randomPos(), y: randomPos() };
+
+    if (applesEaten % 10 === 0) spawnGoldenApple();
+  }
+
+  if (goldenApple && head.x === goldenApple.x && head.y === goldenApple.y) {
+    playSound(800, 150);
+    grow = 2;
+    goldenApple = null;
+  }
+
+  snake.unshift(head);
+
+  if (grow === 0) snake.pop();
+  if (grow === 2) snake.push({ ...snake[snake.length - 1] });
+
+  if (
+    snake.slice(1).some(p => p.x === head.x && p.y === head.y) ||
+    obstacles.some(o => o.x === head.x && o.y === head.y)
+  ) {
+    gameOver();
+  }
+
+  updateScore();
+}
+
+function draw() {
+  ctx.fillStyle = "black";
+  ctx.fillRect(0, 0, 400, 400);
+
+  snake.forEach((part, i) => {
+    ctx.fillStyle = i === 0 ? skins[currentSkin][1] : skins[currentSkin][0];
+    ctx.fillRect(part.x, part.y, box, box);
+  });
+
+  ctx.fillStyle = "red";
+  ctx.fillRect(apple.x, apple.y, box, box);
+
+  if (goldenApple) {
+    ctx.fillStyle = "gold";
+    ctx.fillRect(goldenApple.x, goldenApple.y, box, box);
+  }
+
+  ctx.fillStyle = "gray";
+  obstacles.forEach(o => ctx.fillRect(o.x, o.y, box, box));
+}
+
+function gameLoop(timestamp) {
+  if (!running) return;
+
+  if (!lastTime) lastTime = timestamp;
+
+  const delta = timestamp - lastTime;
+
+  if (delta > gameSpeed && !paused) {
+    updateGame();
+    lastTime = timestamp;
+  }
+
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+function gameOver() {
+  playSound(150, 300);
+  running = false;
+
+  if (score > highScore) {
+    localStorage.setItem("highScore", score);
+  }
+
+  ctx.fillStyle = "rgba(0,0,0,0.7)";
+  ctx.fillRect(0, 0, 400, 400);
+
+  ctx.fillStyle = "white";
+  ctx.font = "24px Arial";
+  ctx.fillText("GAME OVER 💀", 110, 180);
+  ctx.fillText("Score: " + score, 130, 220);
+}
+
+// buttons
+document.getElementById("playBtn").onclick = () => {
+  init();
+  running = true;
+  lastTime = 0;
+  requestAnimationFrame(gameLoop);
+};
+
+document.getElementById("restartBtn").onclick = () => {
+  init();
+  running = true;
+  lastTime = 0;
+  requestAnimationFrame(gameLoop);
+};
+
+document.getElementById("pauseBtn").onclick = () => {
+  paused = !paused;
+};
+</script>
+
+</body>
+</html>
